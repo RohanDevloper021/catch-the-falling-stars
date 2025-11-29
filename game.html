@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Catch the Falling Stars - Version 3.1: Debugged with Fantastic Start Menu UI</title>
+
+<style>
+    /* ==== BASIC PAGE STYLING ==== */
+    body {
+        margin: 0;
+        padding: 0;
+        background: linear-gradient(to bottom, #000000, #111111); /* Subtle gradient for depth */
+        overflow: hidden; /* prevents scrollbars */
+        font-family: Arial, sans-serif;
+        cursor: default;
+    }
+
+    /* ==== CANVAS ==== */
+    #gameCanvas {
+        background: #111; /* Fallback background */
+        display: block;
+        margin: 0 auto;
+        box-shadow: 0 0 20px #00ffff;
+        cursor: pointer; /* For button interactions */
+    }
+
+    /* ==== DEBUG INFO (optional) ==== */
+    #debug {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        color: lime;
+        font-size: 14px;
+        display: block; /* Enabled for debugging */
+    }
+</style>
+</head>
+<body>
+
+<!-- === DEBUG BOX === -->
+<div id="debug">Debug Mode Enabled - Check Console for Logs</div>
+
+<!-- === GAME AREA === -->
+<canvas id="gameCanvas" width="500" height="600"></canvas>
+
+<script>
+/* 
+============================================================
+        FULL JAVASCRIPT GAME LOGIC - VERSION 3.1 (DEBUGGED)
+        WITH ANIMATIONS, PARTICLES, AND FANTASTIC START MENU UI
+============================================================
+*/
+
+const debugMode = true; // Set to true for console logs
+
+/* == GET CANVAS == */
+const canvas = document.getElementById("gameCanvas");
+if (!canvas) {
+    console.error("Canvas element not found!");
+    alert("Error: Canvas not found. Check HTML.");
+} else {
+    console.log("Canvas loaded successfully.");
+}
+
+const ctx = canvas.getContext("2d");
+if (!ctx) {
+    console.error("Canvas context not available!");
+    alert("Error: Canvas 2D context not supported.");
+} else {
+    console.log("Canvas context loaded.");
+}
+
+/* == GAME STATE MACHINE == */
+let gameState = 'menu'; // 'menu', 'playing', 'gameover'
+
+/* == PLAYER/BASKET OBJECT (with animation) == */
+let basket = {
+    x: canvas.width / 2 - 30,
+    y: canvas.height - 40,
+    width: 60,
+    height: 20,
+    speed: 20,
+    targetX: canvas.width / 2 - 30, // For smooth movement
+    easing: 0.1 // Easing factor for smooth animation
+};
+
+/* == STAR OBJECT (with animation) == */
+let star = {
+    x: Math.random() * (canvas.width - 20),
+    y: -20,
+    radius: 12,
+    speed: 3,
+    rotation: 0, // For rotation animation
+    rotationSpeed: 0.1
+};
+
+/* == PARTICLE SYSTEM == */
+let particles = []; // Array to hold particles
+
+class Particle {
+    constructor(x, y, color, type) {
+        this.x = x;
+        this.y = y;
+        this.vx = (Math.random() - 0.5) * 10; // Random horizontal velocity
+        this.vy = Math.random() * -5 - 2; // Upward velocity
+        this.life = 60; // Frames to live
+        this.color = color;
+        this.type = type; // 'sparkle' for catch, 'dust' for miss
+        this.size = Math.random() * 5 + 2;
+        this.gravity = 0.1; // Gravity for falling
+    }
+
+    update() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.vy += this.gravity; // Apply gravity
+        this.life--;
+    }
+
+    draw() {
+        try {
+            ctx.fillStyle = this.color;
+            ctx.globalAlpha = this.life / 60; // Fade out
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1; // Reset alpha
+        } catch (e) {
+            console.error("Particle draw error:", e);
+        }
+    }
+}
+
+/* == MENU BUTTONS == */
+let buttons = [
+    { text: "START GAME", x: canvas.width / 2 - 100, y: 300, width: 200, height: 50, action: () => startGame() },
+    { text: "SETTINGS", x: canvas.width / 2 - 100, y: 370, width: 200, height: 50, action: () => alert("Settings not implemented yet!") },
+    { text: "HIGH SCORES", x: canvas.width / 2 - 100, y: 440, width: 200, height: 50, action: () => alert("High Scores not implemented yet!") }
+];
+
+/* == MENU ANIMATIONS == */
+let titleHue = 0; // For color-cycling title
+let starField = []; // Background stars for menu
+
+// Initialize star field
+for (let i = 0; i < 20; i++) { // Reduced for simplicity
+    starField.push({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        brightness: Math.random()
+    });
+}
+
+/* == GAME VARIABLES == */
+let score = 0;
+let misses = 0;
+let maxMisses = 5;
+let shake = 0; // For screen shake on miss
+
+/* == MOUSE HANDLING FOR MENU == */
+canvas.addEventListener("click", (e) => {
+    try {
+        if (gameState === 'menu') {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+            buttons.forEach(button => {
+                if (mouseX > button.x && mouseX < button.x + button.width &&
+                    mouseY > button.y && mouseY < button.y + button.height) {
+                    button.action();
+                }
+            });
+        }
+    } catch (e) {
+        console.error("Menu click error:", e);
+    }
+});
+
+/* == MOVEMENT CONTROLS (only in playing state) == */
+document.addEventListener("keydown", (e) => {
+    if (gameState === 'playing') {
+        if (e.key === "ArrowLeft") basket.targetX -= basket.speed;
+        if (e.key === "ArrowRight") basket.targetX += basket.speed;
+        // Clamp to canvas bounds
+        basket.targetX = Math.max(0, Math.min(canvas.width - basket.width, basket.targetX));
+    }
+});
+
+/* == OPTIONAL MOUSE MOVEMENT (only in playing state) == */
+document.addEventListener("mousemove", (e) => {
+    if (gameState === 'playing') {
+        basket.targetX = e.clientX - canvas.getBoundingClientRect().left - basket.width / 2;
+        basket.targetX = Math.max(0, Math.min(canvas.width - basket.width, basket.targetX));
+    }
+});
+
+/* == START GAME FUNCTION == */
+function startGame() {
+    gameState = 'playing';
+    score = 0;
+    misses = 0;
+    resetStar();
+    particles = []; // Clear particles
+    if (debugMode) console.log("Game started.");
+}
+
+/* == RESET STAR FUNCTION == */
+function resetStar() {
+    star.x = Math.random() * (canvas.width - 20);
+    star.y = -20;
+    star.speed = 3; // Reset speed
+    star.rotation = 0;
+}
+
+/* == SPAWN PARTICLES FUNCTION == */
+function spawnParticles(x, y, type) {
+    const numParticles = type === 'sparkle' ? 15 : 10;
+    const color = type === 'sparkle' ? `hsl(${Math.random() * 360}, 100%, 70%)` : 'red';
+    for (let i = 0; i < numParticles; i++) {
+        particles.push(new Particle(x, y, color, type));
+    }
+}
+
+/* == DRAW MENU FUNCTION == */
+function drawMenu() {
+    try {
+        // Solid background fallback
+        ctx.fillStyle = "#111";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Animated background stars
+        ctx.fillStyle = "white";
+        starField.forEach(star => {
+            ctx.globalAlpha = star.brightness;
+            ctx.beginPath();
+            ctx.arc(star.x, star.y, 1, 0, Math.PI * 2);
+            ctx.fill();
+            star.brightness += (Math.random() - 0.5) * 0.01; // Twinkle
+            star.brightness = Math.max(0.1, Math.min(1, star.brightness));
+        });
+        ctx.globalAlpha = 1;
+
+        // Title with color cycling
+        ctx.font = "bold 40px Arial";
+        ctx.textAlign = "center";
+        ctx.fillStyle = `hsl(${titleHue}, 100%, 70%)`;
+        ctx.fillText("CATCH THE FALLING STARS", canvas.width / 2, 150);
+        titleHue += 2; // Cycle color
+
+        // Subtitle
+        ctx.font = "20px Arial";
+        ctx.fillStyle = "cyan";
+        ctx.fillText("A Fantastic Arcade Adventure", canvas.width / 2, 190);
+
+        // Buttons
+        buttons.forEach(button => {
+            // Button background with gradient
+            const gradient = ctx.createLinearGradient(button.x, button.y, button.x, button.y + button.height);
+            gradient.addColorStop(0, "#333");
+            gradient.addColorStop(1, "#666");
+            ctx.fillStyle = gradient;
+            ctx.fillRect(button.x, button.y, button.width, button.height);
+
+            // Button border
+            ctx.strokeStyle = "cyan";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(button.x, button.y, button.width, button.height);
+
+            // Button text
+            ctx.fillStyle = "white";
+            ctx.font = "bold 18px Arial";
+            ctx.fillText(button.text, button.x + button.width / 2, button.y + button.height / 2 + 6);
+        });
+
+        // Instructions
+        ctx.font = "16px Arial";
+        ctx.fillStyle = "lime";
+        ctx.fillText("Use Arrow Keys or Mouse to Move Basket", canvas.width / 2, 520);
+        ctx.fillText("Click Buttons to Navigate", canvas.width / 2, 540);
+    } catch (e) {
+        console.error("Menu draw error:", e);
+        // Fallback: Draw basic text
+        ctx.fillStyle = "white";
+        ctx.font = "20px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("Loading Menu...", canvas.width / 2, canvas.height / 2);
+    }
+}
+
+/* == MAIN UPDATE FUNCTION == */
+function update() {
+    try {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        if (gameState === 'menu') {
+            drawMenu();
+        } else if (gameState === 'playing') {
+            // Apply screen shake
+            if (shake > 0) {
+                ctx.save();
+                ctx.translate(Math.random() * shake - shake / 2, Math.random() * shake - shake / 2);
+                shake -= 0.5;
+            }
+
+            /* == UPDATE BASKET (smooth movement) == */
+            basket.x += (basket.targetX - basket.x) * basket.easing;
+
+            /* == DRAW BASKET == */
+            ctx.fillStyle = "cyan";
+            ctx.fillRect(basket.x, basket.y, basket.width, basket.height);
+
+            /* == UPDATE AND DRAW STAR (with rotation and glow) == */
+            star.rotation += star.rotationSpeed;
+            star.y += star.speed;
+
+            // Glow effect
+            ctx.shadowColor = "yellow";
+            ctx.shadowBlur = 10;
+            ctx.fillStyle = "yellow";
+            ctx.beginPath();
+            ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowBlur = 0; // Reset shadow
+
+            // Draw star with rotation (simple cross for twinkling effect)
+            ctx.save();
+            ctx.translate(star.x, star.y);
+            ctx.rotate(star.rotation);
+            ctx.fillStyle = "white";
+            ctx.fillRect(-2, -10, 4, 20);
+            ctx.fillRect(-10, -2, 20, 4);
+            ctx.restore();
+
+            /* == COLLISION DETECTION == */
+            if (
+                star.y + star.radius >= basket.y &&
+                star.x > basket.x &&
+                star.x < basket.x + basket.width
+            ) {
+                score++;
+                spawnParticles(star.x, star.y, 'sparkle'); // Particle burst on catch
+                resetStar();
+            }
+
+            /* == MISSED STAR == */
+            if (star.y > canvas.height) {
+                misses++;
+                shake = 10; // Screen shake on miss
+                spawnParticles(star.x, canvas.height, 'dust'); // Dust particles on miss
+                resetStar();
+            }
+
+            /* == UPDATE AND DRAW PARTICLES == */
+            for (let i = particles.length - 1; i >= 0; i--) {
+                particles[i].update();
+                particles[i].draw();
+                if (particles[i].life <= 0) {
+                    particles.splice(i, 1); // Remove dead particles
+                }
+            }
+
+            /* == DRAW SCORE & MISSES == */
+            ctx.fillStyle = "white";
+            ctx.font = "20px Arial";
+            ctx.textAlign = "left";
+            ctx.fillText("Score: " + score, 10, 30);
+            ctx.fillText("Misses: " + misses + "/" + maxMisses, 10, 60);
+
+            /* == GAME OVER CHECK == */
+            if (misses >= maxMisses) {
+                gameState = 'gameover';
+            }
+
+            if (shake > 0) ctx.restore(); // Restore context after shake
+        } else if (gameState === 'gameover') {
+            ctx.fillStyle = "red";
+            ctx.font = "40px Arial";
+            ctx.textAlign = "center";
+            ctx.fillText("GAME OVER", canvas.width / 2, 300);
+            ctx.font = "20px Arial";
+            ctx.fillText("Final Score: " + score, canvas.width / 2, 350);
+            ctx.fillText("Click to Return to Menu", canvas.width / 2, 400);
+        }
+
+        if (debugMode) console.log("Frame updated, state:", gameState);
+    } catch (e) {
+        console.error("Update loop error:", e);
+        // Fallback: Draw error message
+        ctx.fillStyle = "red";
+        ctx.font = "20px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("Error: Check Console", canvas.width / 2, canvas.height / 2);
+    }
+
+    requestAnimationFrame(update);
+}
+
+/* == HANDLE GAMEOVER CLICK == */
+canvas.addEventListener("click", (e) => {
+    if (gameState === 'gameover') {
+        gameState = 'menu';
+    }
+});
+
+/* == START GAME LOOP == */
+update();
+
+console.log("Game script loaded. If you see this, JS is running.");
+
+/*
+============================================================
+     OPTIONAL FEATURES (UNUSED BUT INCLUDED FOR EXPANSION)
+============================================================
+
+1. Sound effects:
+   var soundCatch = new Audio("catch.mp3");
+   var soundMiss = new Audio("miss.mp3");
+
+2. Touch controls:
+   document.addEventListener("touchmove", ...)
+
+3. Local storage high score:
+   localStorage.setItem("highscore", score);
+
+4. Multiple falling objects:
+   let stars = [];
+   stars.push({x:0, y:0, radius:10, speed:2})
+
+5. Power-ups:
+   - Slow motion
+   - Bigger basket
+   - Double points
+
+6. Bombs (lose instantly or lose points)
+
+7. Skins/themes system:
+   - Different colors
+   - Particle effects
+
+8. Difficulty curve:
+   star.speed += 0.1 every catch
+
+============================================================
+*/
+</script>
+
+</body>
+</html>
